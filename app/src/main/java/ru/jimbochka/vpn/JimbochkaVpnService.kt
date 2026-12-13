@@ -6,36 +6,27 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
-import android.os.IBinder
 import android.util.Log
-import io.nekohasekai.libbox.BridgeOptions
-import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.ConnectionOwner
-import io.nekohasekai.libbox.InterfaceUpdateListenerRef
+import io.nekohasekai.libbox.InterfaceUpdateListener
+import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LocalDNSTransport
-import io.nekohasekai.libbox.NeighborUpdateListenerRef
+import io.nekohasekai.libbox.NetworkInterfaceIterator
+import io.nekohasekai.libbox.OverrideOptions
+import io.nekohasekai.libbox.PlatformInterface
+import io.nekohasekai.libbox.SetupOptions
+import io.nekohasekai.libbox.SystemProxyStatus
+import io.nekohasekai.libbox.TunOptions
+import io.nekohasekai.libbox.WIFIState
 import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
 import io.nekohasekai.libbox.Notification as BoxNotification
-import io.nekohasekai.libbox.PlatformInterface
-import io.nekohasekai.libbox.PlatformUser
-import io.nekohasekai.libbox.ShellSession
-import io.nekohasekai.libbox.SystemProxyStatus
-import io.nekohasekai.libbox.TunOptionsRef
-import io.nekohasekai.libbox.WIFIState
-import io.nekohasekai.libbox.newCommandServer
-import io.nekohasekai.libbox.newConnectionOwner
-import io.nekohasekai.libbox.newOverrideOptions
-import io.nekohasekai.libbox.newSetupOptions
-import io.nekohasekai.libbox.newSystemProxyStatus
-import io.nekohasekai.libbox.setup
-import java.io.File
 
 /**
- * Minimal Android host for sing-box 1.14.0.
- * The first engine profile is deliberately direct-only and is used to verify
- * the Android TUN + libbox lifecycle before a user VLESS profile is imported.
+ * Minimal host for the libbox 1.14.0 Android API.
+ * The initial profile is direct-only: it verifies the real sing-box/TUN lifecycle.
+ * VLESS import will replace this test profile in a later step.
  */
 class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
@@ -73,24 +64,21 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
         workingDirectory.mkdirs()
         cacheDir.mkdirs()
 
-        newSetupOptions().use { options ->
-            options.basePath = filesDir.absolutePath
-            options.workingPath = workingDirectory.absolutePath
-            options.tempPath = cacheDir.absolutePath
-            options.logMaxLines = 1000
-            options.debug = BuildConfig.DEBUG
-            options.appVersion = "1"
-            options.appMarketingVersion = "1.0"
-            setup(options)
-        }
+        Libbox.setup(
+            SetupOptions().apply {
+                basePath = filesDir.absolutePath
+                workingPath = workingDirectory.absolutePath
+                tempPath = cacheDir.absolutePath
+                fixAndroidStack = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                logMaxLines = 1000
+                debug = false
+            }
+        )
 
-        val server = checkNotNull(newCommandServer(this, this))
+        val server = Libbox.newCommandServer(this, this)
         commandServer = server
         server.start()
-
-        newOverrideOptions().use { options ->
-            server.startOrReloadService(TEST_CONFIG, options)
-        }
+        server.startOrReloadService(TEST_CONFIG, OverrideOptions())
     }
 
     private fun stopEngine() {
@@ -100,7 +88,7 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
         }
         runCatching {
             commandServer?.closeService()
-            commandServer?.goClose()
+            commandServer?.close()
             commandServer = null
         }
     }
@@ -123,53 +111,82 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent): IBinder? {
-        return super.onBind(intent)
-    }
-
-    // PlatformInterface: Android TUN device creation.
+    // PlatformInterface: create and hand sing-box its Android TUN descriptor.
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
 
     override fun autoDetectInterfaceControl(fd: Int) {
         if (!protect(fd)) {
-            error("Не удалось исключить сокет sing-box из VPN-туннеля")
+            error("Не удалось защитить сетевой сокет sing-box")
         }
     }
 
-    override fun openTun(options: TunOptionsRef?): Int = requireNotNull(options).use { tunOptions ->
+    override fun openTun(options: TunOptions): Int {
         if (VpnService.prepare(this) != null) {
             error("Не выдано разрешение Android на VPN")
         }
 
         val builder = Builder()
             .setSession("Джимбочка VPN")
-            .setMtu(tunOptions.getMTU())
+            .setMtu(options.mtu)
 
-        val ipv4 = tunOptions.getInet4Address()
-        for (address in ipv4) {
-            builder.addAddress(address.address, address.prefix)
-        }
-
-        val ipv6 = tunOptions.getInet6Address()
-        for (address in ipv6) {
-            builder.addAddress(address.address, address.prefix)
-        }
-
-        if (tunOptions.getAutoRoute()) {
-            for (dnsServer in tunOptions.getDNSServerAddress()) {
-                builder.addDnsServer(dnsServer)
+        val inet4 = options.inet4Address
+        var hasIpv4 = false
+        if (inet4 != null) {
+            while (inet4.hasNext()) {
+                val address = inet4.next()
+                builder.addAddress(address.address(), address.prefix())
+                hasIpv4 = true
             }
-            builder.addRoute("0.0.0.0", 0)
-            if (ipv6.isNotEmpty()) {
+        }
+
+        val inet6 = options.inet6Address
+        var hasIpv6 = false
+        if (inet6 != null) {
+            while (inet6.hasNext()) {
+                val address = inet6.next()
+                builder.addAddress(address.address(), address.prefix())
+                hasIpv6 = true
+            }
+        }
+
+        if (options.autoRoute) {
+            val dnsServers = runCatching { options.dnsServerAddress }.getOrNull()
+            if (dnsServers != null) {
+                while (dnsServers.hasNext()) {
+                    val dns = dnsServers.next()
+                    if (dns.isNotBlank()) builder.addDnsServer(dns)
+                }
+            }
+
+            val ipv4Routes = options.inet4RouteRange
+            if (hasIpv4 && ipv4Routes != null && ipv4Routes.hasNext()) {
+                while (ipv4Routes.hasNext()) {
+                    val route = ipv4Routes.next()
+                    builder.addRoute(route.address(), route.prefix())
+                }
+            } else if (hasIpv4) {
+                builder.addRoute("0.0.0.0", 0)
+            }
+
+            val ipv6Routes = options.inet6RouteRange
+            if (hasIpv6 && ipv6Routes != null && ipv6Routes.hasNext()) {
+                while (ipv6Routes.hasNext()) {
+                    val route = ipv6Routes.next()
+                    builder.addRoute(route.address(), route.prefix())
+                }
+            } else if (hasIpv6) {
                 builder.addRoute("::", 0)
             }
         }
+
+        // Keep Jimbochka's own sockets outside its VPN to prevent a routing loop.
+        runCatching { builder.addDisallowedApplication(packageName) }
 
         val descriptor = builder.establish()
             ?: error("Android не смог создать VPN-туннель")
         tunDescriptor?.close()
         tunDescriptor = descriptor
-        descriptor.fd
+        return descriptor.fd
     }
 
     override fun findConnectionOwner(
@@ -178,17 +195,18 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
         sourcePort: Int,
         destinationAddress: String,
         destinationPort: Int
-    ): ConnectionOwner = newConnectionOwner()
+    ): ConnectionOwner = ConnectionOwner()
 
-    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) = Unit
+    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
 
-    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) = Unit
+    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
 
-    override fun getInterfaces(): List<LibboxNetworkInterface> = emptyList()
+    override fun getInterfaces(): NetworkInterfaceIterator = object : NetworkInterfaceIterator {
+        override fun hasNext(): Boolean = false
+        override fun next(): LibboxNetworkInterface = error("No interface information available")
+    }
 
     override fun underNetworkExtension(): Boolean = false
-
-    override fun underAppStore(): Boolean = false
 
     override fun includeAllNetworks(): Boolean = false
 
@@ -198,48 +216,7 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
 
     override fun localDNSTransport(): LocalDNSTransport? = null
 
-    override fun sendNotification(notification: BoxNotification?) = Unit
-
-    override fun cancelNotification(identifier: String, typeID: Int) = Unit
-
-    override fun startNeighborMonitor(listener: NeighborUpdateListenerRef?) = Unit
-
-    override fun closeNeighborMonitor(listener: NeighborUpdateListenerRef?) = Unit
-
-    override fun registerMyInterface(name: String) = Unit
-
-    override fun usePlatformShell(): Boolean = false
-
-    override fun checkPlatformShell() {
-        error("Shell access is not available in Jimbochka")
-    }
-
-    override fun openShellSession(
-        user: PlatformUser?,
-        command: String,
-        environ: List<String>,
-        term: String,
-        rows: Int,
-        cols: Int
-    ): ShellSession {
-        error("Shell access is not available in Jimbochka")
-    }
-
-    override fun lookupUser(username: String): PlatformUser {
-        error("User lookup is not available in Jimbochka")
-    }
-
-    override fun lookupSFTPServer(): String = ""
-
-    override fun readSystemSSHHostKey(): String = ""
-
-    override fun tailscaleHostname(): String = "Jimbochka Android"
-
-    override fun usePlatformBridge(): Boolean = false
-
-    override fun createBridge(options: BridgeOptions?): BridgeSession {
-        error("Platform bridge is not available in Jimbochka")
-    }
+    override fun sendNotification(notification: BoxNotification) = Unit
 
     // CommandServerHandler callbacks.
     override fun serviceStop() {
@@ -247,21 +224,15 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
         stopSelf()
     }
 
-    override fun serviceReload() {
-        saveStatus("Перезапуск конфигурации пока не поддерживается")
-    }
+    override fun serviceReload() = Unit
 
-    override fun getSystemProxyStatus(): SystemProxyStatus = newSystemProxyStatus()
+    override fun getSystemProxyStatus(): SystemProxyStatus? = SystemProxyStatus()
 
     override fun setSystemProxyEnabled(isEnabled: Boolean) = Unit
 
-    override fun triggerNativeCrash() = Unit
-
-    override fun writeDebugMessage(message: String) {
-        Log.d(TAG, message)
+    override fun writeDebugMessage(message: String?) {
+        if (message != null) Log.d(TAG, message)
     }
-
-    override fun connectSSHAgent(): Int = -1
 
     private fun saveStatus(value: String) {
         getSharedPreferences(PREFERENCES, MODE_PRIVATE)
@@ -334,8 +305,7 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
                 { "type": "direct", "tag": "direct" }
               ],
               "route": {
-                "final": "direct",
-                "auto_detect_interface": true
+                "final": "direct"
               }
             }
         """.trimIndent()
