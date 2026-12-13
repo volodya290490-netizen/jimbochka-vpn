@@ -287,6 +287,9 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
         if (message != null) Log.d(TAG, message)
     }
 
+    // Native crash trigger is not used in the production Android client.
+    override fun triggerNativeCrash() = Unit
+
     // SSH agent forwarding is not used by Jimbochka.
     override fun connectSSHAgent(): Int = -1
 
