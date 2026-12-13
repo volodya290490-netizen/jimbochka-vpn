@@ -22,6 +22,7 @@ import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.PlatformUser
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.ShellSession
+import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
@@ -251,7 +252,7 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
     override fun openShellSession(
         user: PlatformUser?,
         command: String,
-        environ: List<String>,
+        environ: StringIterator,
         term: String,
         rows: Int,
         cols: Int
