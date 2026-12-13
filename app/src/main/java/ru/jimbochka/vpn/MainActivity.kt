@@ -1,7 +1,8 @@
-
 package ru.jimbochka.vpn
 
 import android.app.Activity
+import android.content.Intent
+import android.net.VpnService
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
@@ -60,18 +61,40 @@ class MainActivity : Activity() {
 
         val connect = Button(this).apply {
             text = "ПОДКЛЮЧИТЬСЯ"
-            setOnClickListener {
-                status.text =
-                    "Протокол: $selectedProtocol\nVPN-ядро ещё не подключено"
-            }
+            setOnClickListener { requestVpnPermission() }
         }
 
         layout.addView(connect)
-
-        layout.addView(
-            text("Джимбочка VPN • Версия 1.0", 12f)
-        )
-
+        layout.addView(text("Джимбочка VPN • Версия 1.0", 12f))
         setContentView(layout)
+    }
+
+    private fun requestVpnPermission() {
+        val permissionIntent = VpnService.prepare(this)
+        if (permissionIntent != null) {
+            startActivityForResult(permissionIntent, REQUEST_VPN_PERMISSION)
+        } else {
+            showPermissionGranted()
+        }
+    }
+
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_VPN_PERMISSION) {
+            if (resultCode == RESULT_OK) {
+                showPermissionGranted()
+            } else {
+                status.text = "Разрешение VPN не выдано"
+            }
+        }
+    }
+
+    private fun showPermissionGranted() {
+        status.text = "Разрешение получено\nЯдро VPN ещё не запущено"
+    }
+
+    companion object {
+        private const val REQUEST_VPN_PERMISSION = 1001
     }
 }
