@@ -261,6 +261,8 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
     }
 
     // Android does not provide a platform shell for sing-box.
+    override fun usePlatformShell(): Boolean = false
+
     override fun checkPlatformShell() = Unit
 
     // libbox requires this callback; Android does not need extra interface registration here.
