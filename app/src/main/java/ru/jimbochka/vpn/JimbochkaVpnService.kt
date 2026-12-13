@@ -5,8 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
+import android.net.Uri
 import android.os.Build
 import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.BridgeOptions
@@ -30,9 +33,8 @@ import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
 import io.nekohasekai.libbox.Notification as BoxNotification
 
 /**
- * Minimal host for the libbox 1.14.0 Android API.
- * The initial profile is direct-only: it verifies the real sing-box/TUN lifecycle.
- * VLESS import will replace this test profile in a later step.
+ * Android VPN host for sing-box 1.14.0.
+ * VLESS + REALITY profiles are imported from standard vless:// share links.
  */
 class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
@@ -52,8 +54,8 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
         Thread {
             try {
                 startLibbox()
-                saveStatus("Тестовый VPN-туннель запущен (без прокси)")
-                updateNotification("Тестовый туннель активен")
+                saveStatus("VLESS + REALITY: профиль запущен")
+                updateNotification("VLESS + REALITY активно")
             } catch (error: Throwable) {
                 Log.e(TAG, "Failed to start sing-box", error)
                 saveStatus("Ошибка запуска: ${error.message ?: error.javaClass.simpleName}")
@@ -81,10 +83,100 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
             }
         )
 
+        val link = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+            .getString(VLESS_LINK_KEY, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: error("Сначала добавь VLESS-ссылку в приложении")
+
+        val config = buildVlessRealityConfig(link)
         val server = Libbox.newCommandServer(this, this)
         commandServer = server
         server.start()
-        server.startOrReloadService(TEST_CONFIG, OverrideOptions())
+        server.startOrReloadService(config, OverrideOptions())
+    }
+
+    private fun buildVlessRealityConfig(link: String): String {
+        val uri = Uri.parse(link)
+        require(uri.scheme.equals("vless", ignoreCase = true)) {
+            "Поддерживаются только ссылки vless://"
+        }
+
+        val uuid = uri.userInfo?.takeIf { it.isNotBlank() }
+            ?: error("В ссылке не найден UUID")
+        val host = uri.host?.takeIf { it.isNotBlank() }
+            ?: error("В ссылке не найден адрес сервера")
+        val port = uri.port.takeIf { it in 1..65535 }
+            ?: error("В ссылке указан неверный порт")
+
+        val security = uri.getQueryParameter("security") ?: ""
+        require(security.equals("reality", ignoreCase = true)) {
+            "Пока поддерживается только VLESS + REALITY"
+        }
+
+        val publicKey = uri.getQueryParameter("pbk")?.takeIf { it.isNotBlank() }
+            ?: error("В ссылке не найден ключ REALITY (pbk)")
+        val shortId = uri.getQueryParameter("sid") ?: ""
+        val serverName = uri.getQueryParameter("sni")?.takeIf { it.isNotBlank() }
+            ?: error("В ссылке не найден SNI (sni)")
+        val fingerprint = uri.getQueryParameter("fp")?.takeIf { it.isNotBlank() } ?: "chrome"
+        val flow = uri.getQueryParameter("flow")?.takeIf { it.isNotBlank() }
+        val transport = uri.getQueryParameter("type") ?: "tcp"
+        require(transport.equals("tcp", ignoreCase = true)) {
+            "Эта версия пока поддерживает VLESS REALITY только с TCP"
+        }
+
+        val reality = JSONObject()
+            .put("enabled", true)
+            .put("public_key", publicKey)
+            .put("short_id", shortId)
+
+        val tls = JSONObject()
+            .put("enabled", true)
+            .put("server_name", serverName)
+            .put("utls", JSONObject()
+                .put("enabled", true)
+                .put("fingerprint", fingerprint))
+            .put("reality", reality)
+
+        val proxy = JSONObject()
+            .put("type", "vless")
+            .put("tag", "proxy")
+            .put("server", host)
+            .put("server_port", port)
+            .put("uuid", uuid)
+            .put("network", "tcp")
+            .put("tls", tls)
+        if (flow != null) proxy.put("flow", flow)
+
+        val tun = JSONObject()
+            .put("type", "tun")
+            .put("tag", "tun-in")
+            .put("interface_name", "tun0")
+            .put("address", JSONArray()
+                .put("172.19.0.1/30")
+                .put("fdfe:dcba:9876::1/126"))
+            .put("mtu", 1500)
+            .put("auto_route", true)
+            .put("strict_route", true)
+
+        val dnsServer = JSONObject()
+            .put("type", "udp")
+            .put("tag", "dns")
+            .put("server", "1.1.1.1")
+            .put("detour", "proxy")
+
+        return JSONObject()
+            .put("log", JSONObject().put("level", "info"))
+            .put("dns", JSONObject()
+                .put("servers", JSONArray().put(dnsServer))
+                .put("final", "dns"))
+            .put("inbounds", JSONArray().put(tun))
+            .put("outbounds", JSONArray()
+                .put(proxy)
+                .put(JSONObject().put("type", "direct").put("tag", "direct")))
+            .put("route", JSONObject().put("final", "proxy"))
+            .toString()
     }
 
     private fun stopEngine() {
@@ -339,34 +431,6 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
         private const val CHANNEL_ID = "jimbochka_vpn"
         const val PREFERENCES = "jimbochka"
         const val STATUS_KEY = "vpn_status"
-
-        private val TEST_CONFIG = """
-            {
-              "log": { "level": "info" },
-              "dns": {
-                "servers": [
-                  { "type": "udp", "tag": "dns", "server": "1.1.1.1" }
-                ],
-                "final": "dns"
-              },
-              "inbounds": [
-                {
-                  "type": "tun",
-                  "tag": "tun-in",
-                  "interface_name": "tun0",
-                  "address": ["172.19.0.1/30"],
-                  "mtu": 1500,
-                  "auto_route": true,
-                  "strict_route": true
-                }
-              ],
-              "outbounds": [
-                { "type": "direct", "tag": "direct" }
-              ],
-              "route": {
-                "final": "direct"
-              }
-            }
-        """.trimIndent()
+        const val VLESS_LINK_KEY = "vless_link"
     }
 }
