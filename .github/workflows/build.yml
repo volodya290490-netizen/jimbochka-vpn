@@ -1,4 +1,3 @@
-
 name: Build Jimbochka APK
 
 on:
@@ -10,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      GRADLE_OPTS: -Xmx4g -XX:MaxMetaspaceSize=1g
 
     steps:
       - name: Checkout
