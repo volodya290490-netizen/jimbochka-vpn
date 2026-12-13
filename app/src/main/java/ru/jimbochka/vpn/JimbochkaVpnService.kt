@@ -19,6 +19,7 @@ import io.nekohasekai.libbox.NetworkInterfaceIterator
 import io.nekohasekai.libbox.NeighborUpdateListener
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
+import io.nekohasekai.libbox.PlatformUser
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
@@ -222,6 +223,11 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
     override fun sendNotification(notification: BoxNotification) = Unit
 
     override fun cancelNotification(identifier: String, typeID: Int) = Unit
+
+    // User lookup is not used by this Android client.
+    override fun lookupUser(username: String): PlatformUser {
+        error("Platform user lookup is not supported on Android")
+    }
 
     // Neighbor-table integration is not needed by this Android client.
     override fun lookupSFTPServer(): String = ""
