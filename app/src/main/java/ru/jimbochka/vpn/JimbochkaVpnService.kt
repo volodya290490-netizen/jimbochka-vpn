@@ -9,6 +9,8 @@ import android.os.Build
 import android.util.Log
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.BridgeOptions
+import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.ConnectionOwner
 import io.nekohasekai.libbox.InterfaceUpdateListener
 import io.nekohasekai.libbox.Libbox
@@ -222,7 +224,11 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
     override fun cancelNotification(identifier: String, typeID: Int) = Unit
 
     // Neighbor-table integration is not needed by this Android client.
-    override fun usePlatformNeighborResolver(): Boolean = false
+    override fun usePlatformBridge(): Boolean = false
+
+    override fun createBridge(options: BridgeOptions?): BridgeSession {
+        error("Platform bridge is not supported on Android")
+    }
 
     override fun startNeighborMonitor(listener: NeighborUpdateListener) = Unit
 
