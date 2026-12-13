@@ -21,6 +21,7 @@ import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.PlatformUser
 import io.nekohasekai.libbox.SetupOptions
+import io.nekohasekai.libbox.ShellSession
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
@@ -245,6 +246,18 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
     override fun startNeighborMonitor(listener: NeighborUpdateListener) = Unit
 
     override fun closeNeighborMonitor(listener: NeighborUpdateListener) = Unit
+
+    // Interactive platform shell is not supported by this Android client.
+    override fun openShellSession(
+        user: PlatformUser?,
+        command: String,
+        environ: List<String>,
+        term: String,
+        rows: Int,
+        cols: Int
+    ): ShellSession {
+        error("Platform shell is not supported on Android")
+    }
 
     // Android does not provide a platform shell for sing-box.
     override fun checkPlatformShell() = Unit
