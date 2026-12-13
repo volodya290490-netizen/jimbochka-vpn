@@ -224,6 +224,12 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
     override fun cancelNotification(identifier: String, typeID: Int) = Unit
 
     // Neighbor-table integration is not needed by this Android client.
+    override fun lookupSFTPServer(): String = ""
+
+    override fun readSystemSSHHostKey(): String = ""
+
+    override fun tailscaleHostname(): String = ""
+
     override fun usePlatformBridge(): Boolean = false
 
     override fun createBridge(options: BridgeOptions?): BridgeSession {
