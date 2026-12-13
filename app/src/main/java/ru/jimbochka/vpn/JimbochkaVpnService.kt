@@ -220,6 +220,9 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
 
     override fun cancelNotification(identifier: String, typeID: Int) = Unit
 
+    // Android does not provide a platform shell for sing-box.
+    override fun checkPlatformShell() = Unit
+
     // CommandServerHandler callbacks.
     override fun serviceStop() {
         saveStatus("VPN отключён")
