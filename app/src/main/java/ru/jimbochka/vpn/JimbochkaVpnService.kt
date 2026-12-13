@@ -218,6 +218,8 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
 
     override fun sendNotification(notification: BoxNotification) = Unit
 
+    override fun cancelNotification(identifier: String, typeID: Int) = Unit
+
     // CommandServerHandler callbacks.
     override fun serviceStop() {
         saveStatus("VPN отключён")
