@@ -14,6 +14,7 @@ import io.nekohasekai.libbox.InterfaceUpdateListener
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LocalDNSTransport
 import io.nekohasekai.libbox.NetworkInterfaceIterator
+import io.nekohasekai.libbox.NeighborUpdateListener
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.SetupOptions
@@ -219,6 +220,13 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
     override fun sendNotification(notification: BoxNotification) = Unit
 
     override fun cancelNotification(identifier: String, typeID: Int) = Unit
+
+    // Neighbor-table integration is not needed by this Android client.
+    override fun usePlatformNeighborResolver(): Boolean = false
+
+    override fun startNeighborMonitor(listener: NeighborUpdateListener) = Unit
+
+    override fun closeNeighborMonitor(listener: NeighborUpdateListener) = Unit
 
     // Android does not provide a platform shell for sing-box.
     override fun checkPlatformShell() = Unit
