@@ -120,6 +120,9 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
     // PlatformInterface: create and hand sing-box its Android TUN descriptor.
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
 
+    // ProcFS is not used by this Android VPN host.
+    override fun useProcFS(): Boolean = false
+
     override fun autoDetectInterfaceControl(fd: Int) {
         if (!protect(fd)) {
             error("Не удалось защитить сетевой сокет sing-box")
