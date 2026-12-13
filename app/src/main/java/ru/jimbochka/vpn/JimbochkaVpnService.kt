@@ -287,6 +287,9 @@ class JimbochkaVpnService : VpnService(), PlatformInterface, CommandServerHandle
         if (message != null) Log.d(TAG, message)
     }
 
+    // SSH agent forwarding is not used by Jimbochka.
+    override fun connectSSHAgent(): Int = -1
+
     private fun saveStatus(value: String) {
         getSharedPreferences(PREFERENCES, MODE_PRIVATE)
             .edit()
