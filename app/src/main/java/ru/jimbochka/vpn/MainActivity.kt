@@ -3,6 +3,7 @@ package ru.jimbochka.vpn
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
@@ -63,10 +64,40 @@ class MainActivity : Activity() {
             text = "ПОДКЛЮЧИТЬСЯ"
             setOnClickListener { requestVpnPermission() }
         }
-
         layout.addView(connect)
+
+        val disconnect = Button(this).apply {
+            text = "ОТКЛЮЧИТЬСЯ"
+            setOnClickListener {
+                stopService(Intent(this@MainActivity, JimbochkaVpnService::class.java))
+                getSharedPreferences(JimbochkaVpnService.PREFERENCES, MODE_PRIVATE)
+                    .edit()
+                    .putString(JimbochkaVpnService.STATUS_KEY, "VPN отключён")
+                    .apply()
+                refreshStatus()
+            }
+        }
+        layout.addView(disconnect)
+
+        val refresh = Button(this).apply {
+            text = "ОБНОВИТЬ СТАТУС"
+            setOnClickListener { refreshStatus() }
+        }
+        layout.addView(refresh)
+
         layout.addView(text("Джимбочка VPN • Версия 1.0", 12f))
         setContentView(layout)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+    }
+
+    private fun refreshStatus() {
+        val saved = getSharedPreferences(JimbochkaVpnService.PREFERENCES, MODE_PRIVATE)
+            .getString(JimbochkaVpnService.STATUS_KEY, null)
+        status.text = saved ?: "Статус: не подключено"
     }
 
     private fun requestVpnPermission() {
@@ -74,7 +105,17 @@ class MainActivity : Activity() {
         if (permissionIntent != null) {
             startActivityForResult(permissionIntent, REQUEST_VPN_PERMISSION)
         } else {
-            showPermissionGranted()
+            startVpnService()
+        }
+    }
+
+    private fun startVpnService() {
+        status.text = "Запуск VPN-ядра sing-box…"
+        val intent = Intent(this, JimbochkaVpnService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
         }
     }
 
@@ -83,15 +124,11 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_VPN_PERMISSION) {
             if (resultCode == RESULT_OK) {
-                showPermissionGranted()
+                startVpnService()
             } else {
                 status.text = "Разрешение VPN не выдано"
             }
         }
-    }
-
-    private fun showPermissionGranted() {
-        status.text = "Разрешение получено\nЯдро VPN ещё не запущено"
     }
 
     companion object {
